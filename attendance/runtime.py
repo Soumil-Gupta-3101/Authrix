@@ -32,6 +32,7 @@ class Runtime:
         self.gate, self.state_lock = Lock(), Lock()
         self.cancel_event = Event()
         self.worker = None
+        self.stop_requested_at = None
         self.job = {"status": "idle", "message": "Ready", "result": None, "kind": None}
         if self.face:
             students = self.db.students()
@@ -54,7 +55,12 @@ class Runtime:
 
     def snapshot(self):
         with self.state_lock:
-            return deepcopy(self.job)
+            job = deepcopy(self.job)
+            if job["status"] == "stopping":
+                job["message"] = "Stopping device operation…"
+                if time.monotonic() - self.stop_requested_at >= 5:
+                    job["message"] = "A device is slow to stop. If it stays stuck, restart the attendance server."
+            return job
 
     def update(self, **values):
         with self.state_lock:
@@ -86,16 +92,23 @@ class Runtime:
             for key in ("sim_face", "sim_fingerprint"):
                 if key in payload and payload[key] is not None and (type(payload[key]) is not int or payload[key] <= 0):
                     raise ValueError("Simulated identity must be a student ID or null")
-            self.cancel_event.clear()
-            self.update(status="running", message="Starting", kind=kind, result=None, warning=None)
+            with self.state_lock:
+                self.cancel_event.clear()
+                self.stop_requested_at = None
+                self.job.update(status="running", message="Starting", kind=kind, result=None, warning=None)
             self.worker = Thread(target=self._run, args=(kind, payload), name="biometric-worker", daemon=True)
-            self.worker.start()
+            try:
+                self.worker.start()
+            except RuntimeError:
+                self.update(status="error", message="Could not start device operation")
+                raise
         except Exception:
             self.gate.release()
             raise
         return self.snapshot()
 
     def _run(self, kind, payload):
+        status = "done"
         try:
             if kind == "attendance":
                 while True:
@@ -133,12 +146,13 @@ class Runtime:
                     else:
                         self.db.set_fingerprint(sid, sid)
                 self.progress("Enrollment saved")
-            self.update(status="cancelled" if self.cancel_event.is_set() else "done")
         except Cancelled:
-            self.update(status="cancelled", message="Operation cancelled")
+            status = "cancelled"
+            self.update(message="Operation cancelled")
         except Exception as exc:
             log.exception("Device operation failed")
-            self.update(status="error", message=str(exc))
+            status = "error"
+            self.update(message=str(exc))
         finally:
             for device in (self.camera, self.fingerprint):
                 if device:
@@ -146,7 +160,11 @@ class Runtime:
                         device.close()
                     except Exception:
                         log.exception("Device cleanup failed")
-            self.gate.release()
+            with self.state_lock:
+                if status == "done" and self.cancel_event.is_set():
+                    status = "cancelled"
+                self.job["status"] = status
+                self.gate.release()
 
     def _cleanup_fingerprints(self):
         warnings = []
@@ -181,6 +199,9 @@ class Runtime:
         auth = self.settings.section("authentication")
         deadline = time.monotonic() + auth.get("attempt_timeout", 35)
         try:
+            check_deadline(deadline, self.cancel_event)
+            if self.face:
+                self.update(message="Starting camera and face check")
             self.feedback.show("Look at camera", "Face + finger")
             if self.face:
                 face_id = self.face.identify(self.db.students(), min(deadline, time.monotonic() + auth.get("face_timeout", 15)),
@@ -193,6 +214,7 @@ class Runtime:
             else:
                 if self.fingerprint:
                     self._cleanup_fingerprints()
+                    check_deadline(deadline, self.cancel_event)
                     slot = self.fingerprint.identify(min(deadline, time.monotonic() + auth.get("fingerprint_timeout", 15)),
                                                      self.cancel_event, self.progress)
                     finger_id = self.db.student_for_fingerprint(slot) if slot is not None else None
@@ -223,7 +245,7 @@ class Runtime:
     def diagnostics(self):
         self.progress("Testing devices")
         if self.camera:
-            self.camera.read()
+            self.camera.read(cancel=self.cancel_event)
             if self.face:
                 self.face._detector()
         details = "Simulation devices ready"
@@ -235,11 +257,14 @@ class Runtime:
         self.update(message=details + ". Check the station display for LCD status. No attendance was recorded.")
 
     def cancel(self):
-        self.cancel_event.set()
+        with self.state_lock:
+            if self.job["status"] == "running":
+                self.stop_requested_at = time.monotonic()
+                self.job["status"] = "stopping"
+            self.cancel_event.set()
 
     def close(self):
         self.cancel()
         if self.worker and self.worker.is_alive():
             self.worker.join(timeout=5)
-        if not self.worker or not self.worker.is_alive():
-            self.feedback.close()
+        self.feedback.close()

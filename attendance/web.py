@@ -124,7 +124,7 @@ def create_app(settings, database, runtime=None):
     @teacher
     def start_session():
         payload = data()
-        if runtime.snapshot()["status"] == "running":
+        if runtime.snapshot()["status"] in {"running", "stopping"}:
             raise ValueError("Stop the device operation before starting a session")
         return jsonify(id=database.start_session(payload.get("subject"), payload.get("class_name"))), 201
 

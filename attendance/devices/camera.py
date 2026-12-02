@@ -1,7 +1,7 @@
 from threading import Lock
 import time
 
-from .common import DeviceError
+from .common import DeviceError, check_deadline
 
 
 class Camera:
@@ -42,18 +42,34 @@ class Camera:
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             self.device = camera
 
-    def read(self):
+    def read(self, deadline=float("inf"), cancel=None):
+        check_deadline(deadline, cancel)
         self.open()
+        check_deadline(deadline, cancel)
         if self.mode == "raspberry_pi":
-            frame = self.device.capture_array("main")
+            frame = self._read_pi(deadline, cancel)
         else:
             ok, frame = self.device.read()
             if not ok:
                 raise DeviceError("Camera frame could not be read")
+        check_deadline(deadline, cancel)
         if frame is None or frame.size == 0:
             raise DeviceError("Camera returned an empty frame")
         self.publish(frame)
         return frame
+
+    def _read_pi(self, deadline, cancel):
+        frame_deadline = time.monotonic() + 3
+        job = self.device.capture_array("main", wait=False)
+        while True:
+            check_deadline(deadline, cancel)
+            remaining = frame_deadline - time.monotonic()
+            if remaining <= 0:
+                raise DeviceError("No frames from the Pi camera. Check the camera connection and try again")
+            try:
+                return self.device.wait(job, timeout=min(.1, remaining))
+            except TimeoutError:
+                continue
 
     def publish(self, frame):
         import cv2
@@ -68,12 +84,14 @@ class Camera:
             return self.preview if time.monotonic() - self.preview_at < 5 else None
 
     def close(self):
-        if self.device is not None:
-            if self.mode == "raspberry_pi":
-                self.device.stop()
-                self.device.close()
-            else:
-                self.device.release()
-            self.device = None
         with self.lock:
             self.preview = None
+        device, self.device = self.device, None
+        if device is not None:
+            if self.mode == "raspberry_pi":
+                try:
+                    device.stop()
+                finally:
+                    device.close()
+            else:
+                device.release()

@@ -2,14 +2,17 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 from pathlib import Path
+import sys
 import tempfile
 from threading import Event
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
 from attendance.config import Settings, load_settings
 from attendance.database import Database
+from attendance.devices.camera import Camera
 from attendance.devices.common import DeviceError
 from attendance.devices.face import FaceRecognizer
 from attendance.devices.feedback import Feedback, lcd_line
@@ -197,6 +200,32 @@ class RuntimeTests(ProjectCase):
         self.assertFalse(self.runtime.worker.is_alive())
         self.assertEqual(self.runtime.snapshot()["result"]["outcome"], "cancelled")
 
+    def test_unresponsive_lcd_does_not_hold_up_attendance(self):
+        lcd_started, release_lcd = Event(), Event()
+
+        def open_lcd(**options):
+            lcd_started.set()
+            release_lcd.wait(5)
+            raise OSError("LCD unavailable")
+
+        def identify(*args):
+            self.assertTrue(lcd_started.wait(2))
+            return self.a
+
+        self.runtime.feedback = Feedback(Settings("raspberry_pi", self.path, "Asia/Kolkata", {}))
+        self.runtime.face = MagicMock()
+        self.runtime.face.identify.side_effect = identify
+        with patch.dict(sys.modules, {"RPLCD": SimpleNamespace(), "RPLCD.i2c": SimpleNamespace(CharLCD=open_lcd)}):
+            try:
+                self.runtime.submit("attendance", {"sim_fingerprint": self.a})
+                self.runtime.worker.join(3)
+                self.assertFalse(self.runtime.worker.is_alive())
+                self.assertTrue(self.runtime.snapshot()["result"]["accepted"])
+                self.assertEqual(self.runtime.feedback.snapshot()["lines"][0], "Attendance saved")
+            finally:
+                release_lcd.set()
+                self.runtime.feedback.close()
+
 
 class WebTests(ProjectCase):
     def setUp(self):
@@ -258,6 +287,53 @@ class WebTests(ProjectCase):
         self.runtime.worker.join(3)
         self.assertTrue(self.client.get("/api/state").json["job"]["result"]["accepted"])
         self.assertEqual(self.client.get(f"/api/reports/{self.session_id}.xlsx").status_code, 200)
+
+    def test_stop_cancels_a_scan_waiting_for_pi_camera_frames(self):
+        self.login()
+        self.runtime.camera = camera = Camera("raspberry_pi", {})
+        self.runtime.face = FaceRecognizer(camera, self.path, {})
+        camera.device = device = MagicMock()
+        waiting_for_frame, closing, release_camera = Event(), Event(), Event()
+
+        def wait_for_frame(job, timeout):
+            waiting_for_frame.set()
+            self.runtime.cancel_event.wait(timeout)
+            raise TimeoutError
+
+        def stop_camera():
+            closing.set()
+            release_camera.wait(5)
+
+        def identify(students, deadline, cancel, progress):
+            camera.read(deadline, cancel)
+            return self.a
+
+        device.wait.side_effect = wait_for_frame
+        device.stop.side_effect = stop_camera
+        payload = {"kind": "attendance", "sim_face": self.a, "sim_fingerprint": self.a}
+        with patch.object(self.runtime.face, "identify", side_effect=identify):
+            try:
+                self.assertEqual(self.post("/api/jobs", payload).status_code, 202)
+                self.assertTrue(waiting_for_frame.wait(2))
+                self.assertEqual(self.post("/api/jobs/cancel", {}).status_code, 200)
+                self.assertTrue(closing.wait(2))
+                self.assertEqual(self.client.get("/api/state").json["job"]["status"], "stopping")
+                self.assertEqual(self.post("/api/jobs", payload).status_code, 400)
+            finally:
+                release_camera.set()
+                self.runtime.cancel()
+                self.runtime.worker.join(3)
+
+        self.assertFalse(self.runtime.worker.is_alive())
+        device.close.assert_called_once()
+        state = self.client.get("/api/state").json
+        self.assertEqual(state["job"]["status"], "cancelled")
+        self.assertEqual(state["job"]["result"]["outcome"], "cancelled")
+        self.assertEqual(state["report"][0]["status"], "Pending")
+        self.runtime.camera = self.runtime.face = None
+        self.assertEqual(self.post("/api/jobs", payload).status_code, 202)
+        self.runtime.worker.join(3)
+        self.assertTrue(self.client.get("/api/state").json["job"]["result"]["accepted"])
 
     def test_roster_and_enrollment_locked_during_session(self):
         self.login()

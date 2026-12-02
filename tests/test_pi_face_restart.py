@@ -59,7 +59,7 @@ class PiFaceRestartTests(unittest.TestCase):
         self.assertEqual(original.camera.mode, "raspberry_pi")
         device = MagicMock()
         device.camera_controls = {}
-        device.capture_array.return_value = np.full((480, 640, 3), [10, 20, 30], dtype=np.uint8)
+        device.wait.return_value = np.full((480, 640, 3), [10, 20, 30], dtype=np.uint8)
         aligned = np.full((112, 112, 3), 100, dtype=np.uint8)
         modules = {"picamera2": SimpleNamespace(Picamera2=MagicMock(return_value=device))}
         with patch.dict("sys.modules", modules), patch("attendance.devices.camera.time.sleep"), \
@@ -68,7 +68,7 @@ class PiFaceRestartTests(unittest.TestCase):
             original.submit("face", {"student_id": sid})
             original.worker.join(5)
         self.assertEqual(original.snapshot()["status"], "done")
-        device.capture_array.assert_called_with("main")
+        device.capture_array.assert_called_with("main", wait=False)
         device.create_preview_configuration.assert_called_once_with(main={"size": (640, 480), "format": "RGB888"})
         device.stop.assert_called_once()
         device.close.assert_called_once()
@@ -112,7 +112,7 @@ class PiFaceRestartTests(unittest.TestCase):
         self.addCleanup(runtime.close)
         device = MagicMock()
         device.camera_controls = {}
-        device.capture_array.return_value = np.full((480, 640, 3), 100, dtype=np.uint8)
+        device.wait.return_value = np.full((480, 640, 3), 100, dtype=np.uint8)
         aligned = np.full((112, 112, 3), 100, dtype=np.uint8)
         sensor = MagicMock(spec=R307)
         runtime.fingerprint = sensor

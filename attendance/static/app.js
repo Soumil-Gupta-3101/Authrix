@@ -3,13 +3,22 @@ const $ = (id) => document.getElementById(id);
 const mode = document.body.dataset.mode;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 let current = null, polling = false, studentSignature = "", cameraUrl = null;
+let previewRequest = null;
+let statusError = null;
 const text = (id, value) => { if ($(id).textContent !== String(value)) $(id).textContent = value; };
 const tableVersions = new Map();
 const pretty = (value) => String(value || "—").replaceAll("_", " ");
+const deviceBusy = job => job.status === "running" || job.status === "stopping";
 const timestamp = (value) => value ? new Date(value).toLocaleString("en-IN", { timeZone: current?.timezone || "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "—";
 function showError(message) { text("error", message); $("error").hidden = false; }
 async function api(path, payload) {
-  const response = await fetch(path, payload === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(payload) });
+  const options = { signal: AbortSignal.timeout(payload === undefined ? 5000 : 12000) };
+  if (payload !== undefined) {
+    options.method = "POST";
+    options.headers = { "Content-Type": "application/json", "X-CSRF-Token": csrf };
+    options.body = JSON.stringify(payload);
+  }
+  const response = await fetch(path, options);
   if (response.status === 401) { location.href = "/login"; throw new Error("Sign in again"); }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Request failed");
@@ -17,12 +26,15 @@ async function api(path, payload) {
 }
 async function action(path, payload) {
   try { $("error").hidden = true; await api(path, payload); await refresh(); return true; }
-  catch (error) { showError(error.message); return false; }
+  catch (error) {
+    showError(error.name === "TimeoutError" ? "The station did not respond in time. Check the current status before trying again." : error.message);
+    return false;
+  }
 }
 function cell(value) { const node = document.createElement("td"); node.textContent = value; return node; }
 function badge(value, good = false, bad = false) { const node = document.createElement("span"); node.className = `badge ${bad ? "bad" : good ? "" : "subtle"}`; node.textContent = value; return node; }
 function table(id, rows, columns, render) {
-  const version = JSON.stringify(rows) + (id === "students-body" ? `${!!current.active_session}:${current.job.status === "running"}` : "");
+  const version = JSON.stringify(rows) + (id === "students-body" ? `${!!current.active_session}:${deviceBusy(current.job)}` : "");
   if (tableVersions.get(id) === version) return;
   tableVersions.set(id, version);
   const body = $(id); body.replaceChildren();
@@ -38,7 +50,8 @@ function fillSelect(id, students, empty) {
 }
 function render(state) {
   current = state;
-  const active = state.active_session, busy = state.job.status === "running";
+  const active = state.active_session, busy = deviceBusy(state.job);
+  const stopping = state.job.status === "stopping";
   text("student-count", state.students.length);
   text("face-count", `${state.storage.available_faces} face enrollments available`);
   text("storage-database", state.storage.database);
@@ -56,10 +69,11 @@ function render(state) {
   text("lcd-status", lcdStatus[state.feedback.lcd_status] || "Dashboard feedback");
   text("lcd-warning", state.feedback.warning || "");
   $("scan-once").disabled = !active || busy; $("scan-loop").disabled = !active || busy;
-  $("stop-job").disabled = !busy; $("device-test").disabled = busy;
+  $("stop-job").disabled = !busy || stopping; $("device-test").disabled = busy;
   $("student-form").querySelectorAll("input,button").forEach(e => e.disabled = !!active || busy);
   $("session-form").querySelector("button").disabled = busy || !state.students.length;
-  text("camera-title", busy ? "Verification in progress" : "Ready to verify");
+  text("camera-title", stopping ? "Stopping" : busy ? "Device operation in progress" : "Ready to verify");
+  text("camera-description", busy || active ? "" : "Start a session, then scan a student.");
   const signature = JSON.stringify(state.students);
   if (signature !== studentSignature) {
     studentSignature = signature;
@@ -108,14 +122,50 @@ async function refresh() {
   polling = true;
   try {
     render(await api("/api/state"));
-    if (mode !== "simulation" && current.job.status === "running") {
-      const response = await fetch("/api/camera.jpg");
-      if (response.status === 200) {
-        const blob = await response.blob(); if (cameraUrl) URL.revokeObjectURL(cameraUrl);
-        cameraUrl = URL.createObjectURL(blob); $("preview").src = cameraUrl; $("preview").hidden = false; $("camera-placeholder").hidden = true;
-      }
-    } else { $("preview").hidden = true; $("camera-placeholder").hidden = false; }
-  } catch (error) { showError(error.message); } finally { polling = false; }
+    if (statusError && $("error").textContent === statusError) $("error").hidden = true;
+    statusError = null;
+    refreshPreview();
+  } catch (error) {
+    statusError = error.name === "TimeoutError" ? "Station status timed out. Retrying…" : error.message;
+    showError(statusError);
+  } finally { polling = false; }
+}
+function hidePreview() {
+  if (cameraUrl) {
+    URL.revokeObjectURL(cameraUrl);
+    cameraUrl = null;
+    $("preview").removeAttribute("src");
+  }
+  $("preview").hidden = true;
+  $("camera-placeholder").hidden = false;
+}
+async function refreshPreview() {
+  if (mode === "simulation" || current.job.status !== "running") {
+    previewRequest = null;
+    hidePreview();
+    return;
+  }
+  if (previewRequest) return;
+  const request = fetch("/api/camera.jpg", { signal: AbortSignal.timeout(2000) });
+  previewRequest = request;
+  try {
+    const response = await request;
+    const blob = response.status === 200 ? await response.blob() : null;
+    if (previewRequest !== request) return;
+    if (!blob) {
+      hidePreview();
+      return;
+    }
+    if (cameraUrl) URL.revokeObjectURL(cameraUrl);
+    cameraUrl = URL.createObjectURL(blob);
+    $("preview").src = cameraUrl;
+    $("preview").hidden = false;
+    $("camera-placeholder").hidden = true;
+  } catch {
+    if (previewRequest === request) hidePreview();
+  } finally {
+    if (previewRequest === request) previewRequest = null;
+  }
 }
 function scan(continuous) {
   const payload = { kind: "attendance", continuous };

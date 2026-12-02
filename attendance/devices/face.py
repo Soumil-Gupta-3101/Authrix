@@ -71,13 +71,14 @@ class FaceRecognizer:
         deadline = time.monotonic() + 90
         while len(samples) < required:
             check_deadline(deadline, cancel)
-            crop, message = self._crop(self.camera.read(), detector)
+            crop, message = self._crop(self.camera.read(deadline, cancel), detector)
             if crop is not None:
                 samples.append(crop)
                 progress(f"Face samples {len(samples)}/{required}. Vary your angle slightly")
             else:
                 progress(message)
             time.sleep(.25)
+        check_deadline(deadline, cancel)
         path = self.directory / f"{int(student_id)}.npz"
         temporary = path.with_suffix(".tmp")
         with temporary.open("wb") as stream:
@@ -155,14 +156,18 @@ class FaceRecognizer:
         for student in students:
             if not student["face_ready"]:
                 continue
+            signature, samples = self._load_samples(student)
+            sid = student["id"]
             with self._archive_lock:
-                signature, samples = self._load_samples(student)
-                sid = student["id"]
                 cached = self._model_cache.get(sid)
-                if cached is None or cached[0] != signature:
-                    cached = (signature, self._train(sid, samples))
-                    self._model_cache[sid] = cached
-                models[sid] = cached[1]
+            if cached is None or cached[0] != signature:
+                # The dashboard only needs the archived samples while training runs.
+                cached = (signature, self._train(sid, samples))
+                with self._archive_lock:
+                    loaded = self._sample_cache.get(sid)
+                    if loaded and loaded[0] == signature:
+                        self._model_cache[sid] = cached
+            models[sid] = cached[1]
         if not models:
             raise DeviceError("Enroll at least one face before scanning")
         return models
@@ -186,13 +191,14 @@ class FaceRecognizer:
         return ranked[0][0]
 
     def identify(self, students, deadline, cancel, progress):
+        check_deadline(deadline, cancel)
         models, detector = self._models(students), self._detector()
         previous, consecutive = None, 0
         message, scores = "Waiting for a camera image", []
         try:
             while True:
                 check_deadline(deadline, cancel)
-                crop, message = self._crop(self.camera.read(), detector)
+                crop, message = self._crop(self.camera.read(deadline, cancel), detector)
                 candidate = None
                 if crop is not None:
                     normalized = self._normalize(crop)
