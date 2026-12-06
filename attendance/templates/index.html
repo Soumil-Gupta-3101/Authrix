@@ -1,26 +1,199 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>Attendance station · Attend</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><script src="{{ url_for('static', filename='app.js') }}" defer></script></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Attendance Station · Authrix</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
 <body data-mode="{{ mode }}">
-<aside class="sidebar"><a class="brand" href="/"><span class="brand-mark">a</span>attend<span class="brand-dot">.</span></a><p class="side-caption">BIOMETRIC STATION</p>
-<nav aria-label="Main navigation"><a href="#station" class="selected">◉ <span>Attendance station</span></a><a href="#students">▤ <span>Student registry</span></a><a href="#reports">↗ <span>Session reports</span></a><a href="#activity">◷ <span>Activity log</span></a></nav>
-<div class="side-bottom"><span class="online-dot"></span> Local storage · SQLite<p>Face + fingerprint required</p><form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="text-button">Sign out</button></form></div></aside>
-<main class="workspace"><header class="topbar"><span>WORKSPACE <span class="muted">/ Attendance</span></span><span id="mode-badge" class="badge">{{ mode|replace('_', ' ') }}</span></header>
-<section id="station"><div class="page-heading"><div><p class="eyebrow">CLASSROOM OPERATIONS</p><h1>Attendance station</h1><p>Two checks. One verified attendance record.</p></div><button class="secondary" id="device-test">Test devices</button></div>
-<div id="mode-note" class="notice">Loading station…</div><div id="error" class="error notice" role="alert" hidden></div>
-<div class="metrics"><article><p>Registered students</p><strong id="student-count">0</strong><span id="face-count">Checking saved face enrollments…</span></article><article><p>Present this session</p><strong id="present-count">0</strong><span id="session-count">No active session</span></article><article><p>Verification rule</p><strong class="rule">Face <span>+</span> fingerprint</strong><span>Both must identify the same student</span></article></div>
-<div class="station-grid"><article class="panel"><div class="panel-heading"><h2>Class session</h2><span id="session-badge" class="badge subtle">Inactive</span></div>
-<div id="active-session" hidden><h3 id="session-title"></h3><p id="session-detail"></p><button class="secondary danger" id="close-session">Close session</button><p class="small">Closing the session stops scanning and finalizes absences.</p></div>
-<form id="session-form"><label for="class-name">Class / section</label><select id="class-name" name="class_name" required><option value="">Register a class first</option></select><label for="subject">Subject</label><input id="subject" name="subject" placeholder="e.g. Embedded Systems" maxlength="100" required><button type="submit" class="full">Start session <span aria-hidden="true">→</span></button><p class="small">The class roster is captured when this session starts.</p></form>
-</article><article class="panel scan-panel"><div class="panel-heading"><h2>Biometric verification</h2><span id="job-badge" class="badge subtle">Ready</span></div>
-<div class="scan-content"><div class="camera-stage"><img id="preview" alt="Live camera preview during capture" hidden><div id="camera-placeholder"><div class="face-icon" aria-hidden="true">⌖</div><strong id="camera-title">Ready to verify</strong><p id="camera-description">Start a session, then scan a student.</p></div><span class="camera-label" id="camera-label">LOCAL CAMERA</span></div>
-<div class="device-preview"><p class="eyebrow">Station display</p><div class="lcd" aria-label="Station prompts and results"><pre id="lcd-line1">Attendance      </pre><pre id="lcd-line2">Ready           </pre></div><p id="lcd-status" class="small">Dashboard feedback</p><p id="lcd-warning" class="small"></p></div></div>
-<div class="sim-inputs" id="sim-inputs"><div id="sim-face-field"><label for="sim-face">Simulated face result</label><select id="sim-face"></select></div><div><label for="sim-finger">Simulated fingerprint result</label><select id="sim-finger"></select></div></div>
-<div class="scan-actions"><button id="scan-once">Scan once</button><button id="scan-loop" class="secondary">Start continuous scanning</button><button id="stop-job" class="secondary danger" disabled>Stop</button></div>
-<div class="job-status" aria-live="polite"><span id="job-message">Ready</span><p id="job-warning" class="error"></p></div></article></div>
-<article class="panel live-register"><div class="panel-heading"><h2>Session register</h2><span class="small">Updates after each verification</span></div><div class="table-scroll"><table><thead><tr><th>Student</th><th>Roll number</th><th>Status</th><th>Verified at</th><th>Method</th></tr></thead><tbody id="register-body"><tr><td colspan="5" class="empty">Start a session to see its class register.</td></tr></tbody></table></div></article></section>
-<section id="students"><div class="section-heading"><div><p class="eyebrow">ENROLLMENT</p><h2>Student registry</h2><p>Add students and enroll both biometrics before starting a class.</p></div></div>
-<article class="panel"><form id="student-form" class="registration-form"><div><label for="roll">Roll number</label><input id="roll" name="roll" maxlength="100" placeholder="ECE001" required></div><div><label for="name">Full name</label><input id="name" name="name" maxlength="100" placeholder="Student name" required></div><div><label for="student-class">Class / section</label><input id="student-class" name="class_name" maxlength="100" placeholder="ECE-A" required></div><button type="submit">Add student</button></form><div class="table-scroll"><table><thead><tr><th>Student</th><th>Class</th><th>Face</th><th>Fingerprint</th><th>Enrollment</th></tr></thead><tbody id="students-body"></tbody></table></div><p class="small" id="enrollment-note">Enroll with one student at the station. Face capture takes 20 samples; finger capture requires the same finger twice.</p>
-<details class="small storage-details"><summary>Saved data on this computer</summary><p>Student records and attendance: <code id="storage-database"></code></p><p>Face images: <code id="storage-faces"></code></p><p>Recognition: <span id="storage-matcher"></span>. Saved images are loaded automatically after restarting with the same profile.</p></details></article></section>
-<section id="reports"><div class="section-heading"><div><p class="eyebrow">RECORDS</p><h2>Session reports</h2><p>Download the complete class register, including absences after the session closes.</p></div></div><article class="panel"><div class="table-scroll"><table><thead><tr><th>Subject</th><th>Class</th><th>Started</th><th>Session</th><th>Download</th></tr></thead><tbody id="reports-body"></tbody></table></div></article></section>
-<section id="activity"><div class="section-heading"><div><p class="eyebrow">VERIFICATION HISTORY</p><h2>Recent attempts</h2><p>Rejected attempts stay visible without creating attendance.</p></div></div><article class="panel"><div class="table-scroll"><table><thead><tr><th>Time</th><th>Session</th><th>Face identity</th><th>Fingerprint identity</th><th>Outcome</th></tr></thead><tbody id="activity-body"></tbody></table></div></article></section>
-<footer>Attend · Portable multimodal biometric attendance <span>Prototype · Local processing</span></footer></main></body></html>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">A</span>Authrix</a>
+    <nav id="dashboard-nav" class="dashboard-nav" aria-label="Main navigation">
+      <a href="#station" aria-current="location"><span class="nav-icon" aria-hidden="true">◉</span> Attendance Station</a>
+      <a href="#students"><span class="nav-icon" aria-hidden="true">▤</span> Student Registry</a>
+      <a href="#reports"><span class="nav-icon" aria-hidden="true">↗</span> Session Reports</a>
+      <a href="#subject-attendance"><span class="nav-icon" aria-hidden="true">≡</span> Subject Attendance</a>
+      <a href="#activity"><span class="nav-icon" aria-hidden="true">◷</span> Activity Log</a>
+    </nav>
+    <div class="side-bottom">
+      <p>Face + Fingerprint</p>
+      <form action="/logout" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="text-button" type="submit">Sign Out</button>
+      </form>
+    </div>
+  </aside>
+  <main class="workspace">
+    <section id="station" aria-labelledby="station-heading">
+      <header class="page-heading">
+        <div>
+          <h1 id="station-heading">Attendance Station</h1>
+          <p>Face and fingerprint verification for every attendance record.</p>
+        </div>
+        <div class="page-actions">
+          <span id="mode-badge" class="badge subtle">{{ {"simulation": "Simulation", "laptop": "Laptop Test", "raspberry_pi": "Raspberry Pi"}[mode] }}</span>
+          <button class="secondary" id="device-test">Test Devices</button>
+        </div>
+      </header>
+      {% if mode != "raspberry_pi" %}
+      <p class="notice">
+        {% if mode == "laptop" %}
+        This profile uses the laptop webcam and simulated fingerprints. Sessions are saved as test records.
+        {% else %}
+        Face and fingerprint results are simulated. Sessions are saved as test records.
+        {% endif %}
+      </p>
+      {% endif %}
+      <div id="error" class="error notice" role="alert" hidden></div>
+      <div class="metrics">
+        <article>
+          <p>Registered Students</p><strong id="student-count">—</strong>
+          <span id="face-count">Loading enrollments…</span>
+        </article>
+        <article>
+          <p>Students Present</p><strong id="present-count">—</strong>
+          <span id="session-count">Loading session…</span>
+        </article>
+        <article>
+          <p>Verification Rule</p><strong class="rule">Face + Fingerprint</strong>
+          <span>Both must identify the same student.</span>
+        </article>
+      </div>
+      <div class="station-grid">
+        <article class="panel">
+          <div class="panel-heading"><h2>Class Session</h2><span id="session-badge" class="badge subtle">No Active Session</span></div>
+          <div id="active-session" hidden>
+            <h3 id="session-title"></h3>
+            <p id="session-detail"></p>
+            <button class="secondary danger" id="close-session">Close Session</button>
+            <p class="small">Closing the session stops scanning and finalizes absences.</p>
+          </div>
+          <form id="session-form">
+            <label for="class-name">Class / Section</label>
+            <select id="class-name" name="class_name" required><option value="">Register a student first</option></select>
+            <label for="subject">Subject</label>
+            <input id="subject" name="subject" placeholder="e.g. Embedded Systems" maxlength="100" required>
+            <button type="submit" class="full">Start Session</button>
+            <p class="small">The roster is saved when the session starts.</p>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><h2>Biometric Verification</h2><span id="job-badge" class="badge subtle">Ready</span></div>
+          <div class="scan-content">
+            <div class="camera-stage">
+              <img id="preview" alt="Live camera preview during capture" hidden>
+              <div id="camera-placeholder">
+                <strong id="camera-title">Waiting for a session</strong>
+                <p id="camera-description">Start a session to scan students.</p>
+              </div>
+              <span class="camera-label" id="camera-label">Camera Preview</span>
+            </div>
+            <div class="device-preview">
+              <h3>Station Display</h3>
+              <div class="lcd" aria-label="Station prompts and results">
+                <pre id="lcd-line1">Attendance      </pre><pre id="lcd-line2">Ready           </pre>
+              </div>
+              <p id="lcd-status" class="small"></p>
+              <p id="lcd-warning" class="small error"></p>
+            </div>
+          </div>
+          <div class="sim-inputs" id="sim-inputs" hidden>
+            <div id="sim-face-field"><label for="sim-face">Simulated Face Result</label><select id="sim-face"></select></div>
+            <div><label for="sim-finger">Simulated Fingerprint Result</label><select id="sim-finger"></select></div>
+          </div>
+          <div class="scan-actions">
+            <button id="scan-once" disabled>Scan Once</button>
+            <button id="scan-loop" class="secondary" disabled>Start Continuous Scan</button>
+            <button id="stop-job" class="secondary danger" disabled>Stop</button>
+          </div>
+          <div class="job-status" aria-live="polite"><span id="job-message"></span><p id="job-warning" class="error"></p></div>
+        </article>
+      </div>
+      <article class="panel live-register">
+        <div class="panel-heading"><h2>Session Register</h2></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Student</th><th scope="col">Roll Number</th><th scope="col">Status</th><th scope="col">Verified At</th><th scope="col">Method</th></tr></thead>
+            <tbody id="register-body"><tr><td colspan="5" class="empty">Start a session to view its register.</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+    <section id="students" aria-labelledby="students-heading">
+      <div class="section-heading">
+        <h2 id="students-heading">Student Registry</h2>
+        <p>Add students and enroll both biometrics before taking attendance.</p>
+      </div>
+      <article class="panel">
+        <form id="student-form" class="registration-form">
+          <div><label for="roll">Roll Number</label><input id="roll" name="roll" maxlength="100" placeholder="ECE001" required></div>
+          <div><label for="name">Full Name</label><input id="name" name="name" maxlength="100" placeholder="Student name" required></div>
+          <div><label for="student-class">Class / Section</label><input id="student-class" name="class_name" maxlength="100" placeholder="ECE-A" required></div>
+          <button type="submit">Add Student</button>
+        </form>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col" aria-sort="ascending">Roll Number</th><th scope="col">Student</th><th scope="col">Class / Section</th><th scope="col">Face</th><th scope="col">Fingerprint</th><th scope="col">Enrollment</th></tr></thead>
+            <tbody id="students-body"></tbody>
+          </table>
+        </div>
+        <p class="small" id="enrollment-note">Enroll one student at a time. Face capture uses 20 samples. For fingerprint enrollment, scan the same finger twice.</p>
+        <details class="small storage-details">
+          <summary>Saved Data on This Computer</summary>
+          <p>Student records and attendance are stored in <code id="storage-database"></code></p>
+          <p>Face images are stored in <code id="storage-faces"></code></p>
+          <p>Face recognition uses <span id="storage-matcher"></span>.</p>
+        </details>
+      </article>
+    </section>
+    <section id="reports" aria-labelledby="reports-heading">
+      <div class="section-heading">
+        <h2 id="reports-heading">Session Reports</h2>
+        <p>Reports include absences after the session closes.</p>
+      </div>
+      <article class="panel">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Subject</th><th scope="col">Class / Section</th><th scope="col">Started At</th><th scope="col">Status</th><th scope="col">Download</th></tr></thead>
+            <tbody id="reports-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+    <section id="subject-attendance" aria-labelledby="subject-attendance-title">
+      <div class="section-heading">
+        <h2 id="subject-attendance-title">Subject Attendance</h2>
+        <p>Each student's total includes completed sessions where they were on the roster.</p>
+      </div>
+      <article class="panel">
+        <div class="subject-filters">
+          <div><label for="summary-class">Class / Section</label><select id="summary-class" disabled><option value="">Loading classes…</option></select></div>
+          <div><label for="summary-subject">Subject</label><select id="summary-subject" disabled><option value="">Select a class</option></select></div>
+        </div>
+        <p id="summary-status" class="small" role="status"></p>
+        <div id="summary-table" class="table-scroll" hidden>
+          <table aria-labelledby="subject-attendance-title">
+            <thead><tr><th scope="col" aria-sort="ascending">Roll Number</th><th scope="col">Student</th><th scope="col">Sessions Attended</th><th scope="col">Attendance Rate</th></tr></thead>
+            <tbody id="summary-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+    <section id="activity" aria-labelledby="activity-heading">
+      <div class="section-heading"><h2 id="activity-heading">Activity Log</h2></div>
+      <article class="panel">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Time</th><th scope="col">Session</th><th scope="col">Face Identity</th><th scope="col">Fingerprint Identity</th><th scope="col">Outcome</th></tr></thead>
+            <tbody id="activity-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+    <footer>Authrix</footer>
+  </main>
+</body>
+</html>

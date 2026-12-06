@@ -1,11 +1,19 @@
 """SQLite persistence. Attendance acceptance is a single serialized transaction."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import re
 import sqlite3
 
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _roll_sort_key(row):
+    roll = row["roll"]
+    parts = re.split(r"(\d+)", roll.casefold())
+    natural = tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
+    return natural, roll
 
 
 class Database:
@@ -63,7 +71,8 @@ class Database:
 
     def students(self):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("SELECT * FROM students ORDER BY roll")]
+            rows = db.execute("SELECT * FROM students").fetchall()
+        return [dict(row) for row in sorted(rows, key=_roll_sort_key)]
 
     def student(self, student_id):
         with self.connect() as db:
@@ -197,8 +206,35 @@ class Database:
                             WHEN s.active=1 THEN 'Pending' ELSE 'Absent' END AS status
                        FROM roster r JOIN sessions s ON s.id=r.session_id
                        LEFT JOIN attendance a ON a.student_id=r.student_id AND a.session_id=r.session_id
-                       WHERE r.session_id=? ORDER BY r.roll""", (self.mode, session_id)).fetchall()
-            return [dict(r) for r in rows]
+                       WHERE r.session_id=?""", (self.mode, session_id)).fetchall()
+        return [dict(row) for row in sorted(rows, key=_roll_sort_key)]
+
+    def subject_attendance(self, class_name, subject):
+        filters = (class_name, subject)
+        with self.connect() as db:
+            # Read the class count and student totals from the same snapshot.
+            db.execute("BEGIN")
+            completed_sessions = db.execute("""
+                SELECT COUNT(*) FROM sessions WHERE class_name=? AND subject=? AND active=0
+            """, filters).fetchone()[0]
+            students = db.execute("""
+                WITH student_totals AS (
+                    SELECT r.student_id, COUNT(*) AS total, COUNT(a.id) AS attended
+                    FROM sessions s
+                    JOIN roster r ON r.session_id=s.id
+                    LEFT JOIN attendance a ON a.session_id=r.session_id AND a.student_id=r.student_id
+                    WHERE s.class_name=? AND s.subject=? AND s.active=0
+                    GROUP BY r.student_id
+                )
+                SELECT st.roll, st.name, COALESCE(t.attended, 0) AS attended, COALESCE(t.total, 0) AS total
+                FROM students st
+                LEFT JOIN student_totals t ON t.student_id=st.id
+                WHERE st.class_name=?
+            """, (*filters, class_name)).fetchall()
+        return {
+            "completed_sessions": completed_sessions,
+            "students": [dict(row) for row in sorted(students, key=_roll_sort_key)],
+        }
 
     def recent_attempts(self):
         with self.connect() as db:

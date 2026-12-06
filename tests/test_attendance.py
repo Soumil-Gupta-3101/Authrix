@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
-from io import BytesIO
+import csv
+from dataclasses import replace
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import sys
@@ -255,16 +257,104 @@ class WebTests(ProjectCase):
     def test_sign_in_and_csrf_required(self):
         self.assertEqual(self.client.get("/api/state").status_code, 401)
         self.assertEqual(self.client.get(f"/api/reports/{self.session_id}.csv").status_code, 401)
+        self.assertEqual(self.client.get("/api/reports/subject-attendance").status_code, 401)
         self.login()
         self.assertEqual(self.client.post("/api/sessions/close").status_code, 403)
         self.assertEqual(self.client.get("/api/state").status_code, 200)
 
     def test_dashboard_renders_and_escapes_student_content(self):
         self.login()
-        self.assertIn(b"Attendance station", self.client.get("/").data)
+        self.assertIn(b"Attendance Station", self.client.get("/").data)
         # Student values arrive as JSON; browser renderer uses textContent, never HTML.
         with self.client.get("/static/app.js") as response:
             self.assertIn(b"textContent", response.data)
+
+    def test_roll_number_order_matches_dashboard_and_downloads(self):
+        from openpyxl import load_workbook
+
+        self.db.close_session()
+        for roll in ("ECE10", "10", "ece2", "2", "ECE01", "02"):
+            self.db.add_student(roll, f"Student {roll}", "ECE-C")
+        session_id = self.db.start_session("Networks", "ECE-C")
+        self.db.close_session()
+        self.login()
+
+        dashboard = self.client.get("/").data
+        first_header = b'<thead><tr><th scope="col" aria-sort="ascending">Roll Number</th>'
+        self.assertEqual(dashboard.count(first_header), 2)
+        expected = ["02", "2", "10", "ECE01", "ece2", "ECE10"]
+        registry = self.client.get("/api/state").json["students"]
+        self.assertEqual([student["roll"] for student in registry if student["class_name"] == "ECE-C"], expected)
+        summary = self.client.get("/api/reports/subject-attendance", query_string={
+            "class_name": "ECE-C", "subject": "Networks",
+        }).json
+        self.assertEqual([student["roll"] for student in summary["students"]], expected)
+
+        expected_columns = [("Roll number", "Name")] + [(roll, f"Student {roll}") for roll in expected]
+        csv_report = self.client.get(f"/api/reports/{session_id}.csv")
+        self.assertEqual(csv_report.status_code, 200)
+        csv_rows = csv.reader(StringIO(csv_report.data.decode("utf-8-sig")))
+        self.assertEqual([tuple(row[:2]) for row in csv_rows], expected_columns)
+
+        xlsx_report = self.client.get(f"/api/reports/{session_id}.xlsx")
+        self.assertEqual(xlsx_report.status_code, 200)
+        workbook = load_workbook(BytesIO(xlsx_report.data), read_only=True)
+        self.addCleanup(workbook.close)
+        self.assertEqual(list(workbook.active.iter_rows(max_col=2, values_only=True)), expected_columns)
+
+    def test_subject_attendance_counts_completed_rosters_in_both_profiles(self):
+        config_dir = Path(__file__).resolve().parents[1] / "config"
+        credentials = (self.path / "credentials.json").read_bytes()
+        endpoint = "/api/reports/subject-attendance"
+        filters = {"class_name": "ECE-A", "subject": "Embedded Systems"}
+        for mode in ("laptop", "raspberry_pi"):
+            with self.subTest(mode=mode):
+                settings = replace(load_settings(config_dir / f"{mode}.toml"), data_dir=self.path / mode)
+                db = Database(settings.data_dir, mode)
+                (settings.data_dir / "credentials.json").write_bytes(credentials)
+                app = create_app(settings, db)
+                self.addCleanup(app.extensions["attendance_runtime"].close)
+                client = app.test_client()
+                with client.session_transaction() as session:
+                    session["teacher"] = True
+                self.assertIn(b'href="#subject-attendance"', client.get("/").data)
+                self.assertEqual(client.get(endpoint).status_code, 400)
+
+                alice = db.add_student("A001", "Alice", "ECE-A")
+                db.add_student("A002", "Ben", "ECE-A")
+                other_section = db.add_student("B001", "Dana", "ECE-B")
+                for student in (alice, other_section):
+                    db.set_face(student)
+                    db.set_fingerprint(student, student)
+
+                first = db.start_session("Embedded Systems", "ECE-A")
+                self.assertTrue(db.decide(first, alice, alice)["accepted"])
+                self.assertEqual(db.decide(first, alice, alice)["outcome"], "duplicate")
+                db.close_session()
+                for subject, section, student in (("Embedded Systems", "ECE-B", other_section), ("Networks", "ECE-A", alice)):
+                    session_id = db.start_session(subject, section)
+                    self.assertTrue(db.decide(session_id, student, student)["accepted"])
+                    db.close_session()
+
+                late = db.add_student("A003", "Chandra", "ECE-A")
+                db.set_face(late)
+                db.set_fingerprint(late, late)
+                next_session = db.start_session("Embedded Systems", "ECE-A")
+                self.assertTrue(db.decide(next_session, late, late)["accepted"])
+
+                response = client.get(endpoint, query_string=filters)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json, {"completed_sessions": 1, "students": [
+                    {"roll": "A001", "name": "Alice", "attended": 1, "total": 1},
+                    {"roll": "A002", "name": "Ben", "attended": 0, "total": 1},
+                    {"roll": "A003", "name": "Chandra", "attended": 0, "total": 0},
+                ]})
+                db.close_session()
+                self.assertEqual(client.get(endpoint, query_string=filters).json, {"completed_sessions": 2, "students": [
+                    {"roll": "A001", "name": "Alice", "attended": 1, "total": 2},
+                    {"roll": "A002", "name": "Ben", "attended": 0, "total": 2},
+                    {"roll": "A003", "name": "Chandra", "attended": 1, "total": 1},
+                ]})
 
     def test_dashboard_counts_saved_files_separately_from_student_flags(self):
         import numpy as np

@@ -156,6 +156,15 @@ def create_app(settings, database, runtime=None):
             return "", 204
         return send_file(BytesIO(jpeg), mimetype="image/jpeg")
 
+    @app.get("/api/reports/subject-attendance")
+    @teacher
+    def subject_attendance():
+        class_name = request.args.get("class_name", "").strip()
+        subject = request.args.get("subject", "").strip()
+        if not class_name or not subject:
+            raise ValueError("Select a class and subject")
+        return jsonify(database.subject_attendance(class_name, subject))
+
     @app.get("/api/reports/<int:session_id>.<format>")
     @teacher
     def report(session_id, format):

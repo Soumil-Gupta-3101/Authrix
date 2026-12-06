@@ -141,10 +141,10 @@ Fingerprint templates live in sensor flash. Enrollment reads the sensor's occupi
 
 ## Phase 5 — Copy and install the project
 
-Copy the updated project source to `/home/YOUR_USER/final-smart-attendance-system` by USB, SFTP or Git. Exclude the Windows `.venv`, laptop `data`, backups and `.qa` directories. Preserve an existing Pi's own `data/raspberry_pi` when updating it. **Do not copy the Windows virtual environment or install `requirements-laptop.txt` on the Pi.**
+Copy the updated Authrix source to `/home/YOUR_USER/Authrix` by USB, SFTP or Git. Exclude the Windows `.venv`, laptop `data`, backups and `.qa` directories. Preserve an existing Pi's own `data/raspberry_pi` when updating it. **Do not copy the Windows virtual environment or install `requirements-laptop.txt` on the Pi.**
 
 ```bash
-cd ~/final-smart-attendance-system
+cd ~/Authrix
 bash scripts/setup_pi.sh
 .venv/bin/python -m unittest discover -s tests -v
 ```

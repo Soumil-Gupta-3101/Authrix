@@ -1,15 +1,15 @@
 [Unit]
-Description=Portable dual biometric attendance
+Description=Authrix biometric attendance
 After=network.target
 
 [Service]
 Type=simple
 # Replace YOUR_USER and every /home/YOUR_USER path before installing.
 User=YOUR_USER
-WorkingDirectory=/home/YOUR_USER/final-smart-attendance-system
+WorkingDirectory=/home/YOUR_USER/Authrix
 # Validate imports and run the offline face models before accepting scans.
-ExecStartPre=/home/YOUR_USER/final-smart-attendance-system/.venv/bin/python -m attendance --config /home/YOUR_USER/final-smart-attendance-system/config/raspberry_pi.toml doctor
-ExecStart=/home/YOUR_USER/final-smart-attendance-system/.venv/bin/python -m attendance --config /home/YOUR_USER/final-smart-attendance-system/config/raspberry_pi.toml serve --host 0.0.0.0
+ExecStartPre=/home/YOUR_USER/Authrix/.venv/bin/python -m attendance --config /home/YOUR_USER/Authrix/config/raspberry_pi.toml doctor
+ExecStart=/home/YOUR_USER/Authrix/.venv/bin/python -m attendance --config /home/YOUR_USER/Authrix/config/raspberry_pi.toml serve --host 0.0.0.0
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10

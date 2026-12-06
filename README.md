@@ -1,4 +1,4 @@
-# Smart multimodal biometric attendance
+# Authrix
 
 A local Python application for your Raspberry Pi 4 or 5, Pi camera and UART fingerprint sensor, with an optional **16×2 I²C LCD**. A teacher dashboard handles registration, sessions, enrollment, scans and reports, and displays all prompts and results. No cloud account is needed.
 
