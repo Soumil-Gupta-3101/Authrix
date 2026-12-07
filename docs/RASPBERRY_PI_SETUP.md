@@ -4,7 +4,7 @@ This guide takes a Raspberry Pi 4 or 5 from a fresh **64-bit Raspberry Pi OS** i
 
 The Pi and laptop now use the **same offline YuNet + SFace recognition pipeline**, cosine threshold `0.45`, similarity margin `0.08`, and three consecutive matching frames. The Pi loads saved enrollments at startup and after reboot. The installation below supplies compatible ARM64 OpenCV and the same checksum-verified models used on the laptop.
 
-The exact product sold as **RS307** is still unconfirmed. The UART implementation targets the GROW R307/R30x `EF01` protocol. Verify the seller's model, pin labels, supply voltage and UART signal voltage before connecting that sensor. A successful protocol handshake is necessary but does not by itself establish electrical compatibility.
+The documented Group G20 station uses a **Raspberry Pi 5 and R307S fingerprint module**. The driver implements the GROW R307/R30x `EF01` protocol. Before wiring another module, verify its exact model, pin labels, supply voltage and UART logic levels using its own specification.
 
 ## Phase 1 — Prepare the Pi
 
@@ -188,7 +188,7 @@ Camera should return a frame shape. Fingerprint should report a successful passw
 
 Create your teacher password. Use `hostname -I` to find the Pi's LAN IP. On a laptop/phone on the same trusted Wi-Fi, open `http://PI_LAN_IP:8765`. No internet connection is required after installation. The default profile binds to localhost; the command above deliberately enables LAN access.
 
-1. Run **Test devices** from the dashboard and physically check the outputs. This diagnostic pulses green without recording attendance.
+1. Select **Test Devices** on the dashboard. Check the camera and fingerprint diagnostic result, then verify the LCD shows the device-test message if fitted. The diagnostic records no attendance.
 2. Register the real students. Do this while no session is active.
 3. Enroll each face using the **Pi camera**. This avoids camera/lighting differences from laptop training.
 4. Enroll each finger by removing any finger, placing the student's finger, removing it, then placing the same finger again. Wait for **Enrollment saved** and the **Enrolled** badge.
@@ -284,5 +284,5 @@ The backup contains face crops and student-to-template mappings, not sensor flas
 
 - [Raspberry Pi camera software documentation](https://www.raspberrypi.com/documentation/accessories/camera-software.html) and [Picamera2 project](https://github.com/raspberrypi/picamera2) for the modern camera stack.
 - [Raspberry Pi interface and UART configuration](https://www.raspberrypi.com/documentation/computers/configuration.html) for serial0, overlays and interface setup.
-- [GROW R307 manufacturer manual, mirrored PDF](https://www.openhacks.com/uploadsproductos/r307_fingerprint_module_user_manual.pdf) for the R307 protocol and connector specification; this does not establish the identity of your RS307 unit.
+- [GROW R307 manufacturer manual, mirrored PDF](https://www.openhacks.com/uploadsproductos/r307_fingerprint_module_user_manual.pdf) for the R307-family protocol. Use the exact module's specification for its pinout and voltages.
 - [RPLCD API](https://rplcd.readthedocs.io/en/latest/api.html) and [RPLCD package](https://pypi.org/project/RPLCD/) for character LCD and I²C expander support.

@@ -1,5 +1,11 @@
 # Verification record
 
+## Final dashboard and scan reliability — 7 December 2026
+
+**91 automated tests passed** on the Windows laptop with `python -m unittest discover -s tests -q`. The current suite includes subject totals based on completed rosters, late registration, rejected simulated input on the Pi, and failure handling for camera, UART and display operations. The suite uses mocks or synthetic responses for physical devices.
+
+The revised Group G20 report identifies the assembled station as a Raspberry Pi 5 with a Pi camera, R307S reader and 16×2 I²C LCD. It records three archived Raspberry Pi profile exports containing 24 roster rows and five Present rows marked `Face + Fingerprint`. This evidence documents the saved registers. Measuring classroom biometric error rates and scan-time distributions requires participant trials on the physical station.
+
 ## Fingerprint re-enrollment — 21 November 2026
 
 The dashboard now offers **Re-enroll finger** for an enrolled student while the class session is closed. Replacements use a spare sensor slot, update the student mapping transactionally after storage, and retire the previous template. SQLite records unfinished candidates and pending deletion so cleanup can recover after an interruption. A previous template remains associated with its student while deletion is pending, and the dashboard displays a warning. Cleanup retries during enrollment, scanning and diagnostics.

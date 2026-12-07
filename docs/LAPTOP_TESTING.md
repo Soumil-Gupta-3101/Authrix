@@ -25,7 +25,7 @@ Set a teacher password of at least 12 characters. Sign in at `http://127.0.0.1:8
 
 | Case | Face input | Fingerprint input | Expected |
 |---|---|---|---|
-| Successful dual check | One | One | Present, green success and simulated beep |
+| Successful dual check | One | One | Present with an Attendance saved confirmation |
 | Duplicate | One again | One again | Rejected as duplicate, one attendance row |
 | Face only | Two | No finger | Rejected, Two remains Pending |
 | Fingerprint only | No face | Two | Rejected, Two remains Pending |
@@ -39,7 +39,7 @@ To test wrong class, close the session, register another student in `ECE-B`, enr
 
 Close a session leaving one student unmarked. Download Excel and CSV; check name, roll, class, subject, local time, `Face + Fingerprint`, `Present`/`Absent`, and `simulation` mode. A new session for the same subject allows fresh attendance.
 
-**Test devices** is a deliberate diagnostic: it pulses the simulated green/red indicators and buzzer without recording attendance. This is the only diagnostic exception to the usual success-feedback rule.
+**Test Devices** shows a diagnostic message and leaves the session register unchanged.
 
 ## 3. Use the laptop camera
 
@@ -79,4 +79,4 @@ Report false accept/reject counts, dataset size and test conditions in your proj
 
 ## 5. What remains for the hardware stage
 
-The laptop can verify the dashboard, authentication rule, SQLite transactions, exports, camera software and face recognition behavior. It cannot confirm the Pi camera ribbon connection, actual fingerprint enrollment/matching, voltage compatibility, LCD address, LEDs or buzzer type. Follow the Pi guide for those checks and re-enroll the real class on the Pi.
+The laptop can verify the dashboard, attendance rule, SQLite transactions, exports and webcam recognition. Use the Pi guide to check its CSI camera, physical fingerprint enrollment and matching, UART signal levels, and any connected LCD. Enroll students on the Pi for the hardware profile.

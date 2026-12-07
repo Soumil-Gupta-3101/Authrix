@@ -13,6 +13,7 @@ flowchart LR
     DECIDE --> SQL[(SQLite transaction)]
     SQL --> OUTPUT[Dashboard and optional LCD]
     SQL --> REPORT[CSV and Excel]
+    SQL --> SUMMARY[Subject attendance]
 ```
 
 ## Code responsibilities
@@ -45,10 +46,10 @@ The supplied project proposal is a requirements source. Its descriptions of the 
 | Missing/failed/timed-out biometrics cannot mark attendance | Per-attempt deadline, exceptions converted to rejection, no stale identity cache |
 | Correct active session and no duplicates | Session captured when scan starts; transaction rechecks active ID, roster, uniqueness |
 | Feedback on success/failure | Dashboard in every mode and an available 16×2 I²C LCD on the Pi |
-| Digital records and Excel-compatible reports | SQLite, CSV and XLSX, class roster with Pending/Absent status |
+| Digital records and Excel-compatible reports | SQLite, CSV and XLSX, class roster with Pending/Absent status, and subject totals from closed sessions |
 | Portable operation | Offline runtime, non-root systemd service example, LAN teacher interface |
 | Pi module camera | Picamera2 through the current libcamera stack |
-| RS307 fingerprint sensor | R307/R30x protocol adapter pending exact product confirmation |
+| R307S fingerprint sensor in the Group G20 build | R307/R30x EF01 UART adapter |
 
 ## Attendance invariants
 
@@ -63,6 +64,8 @@ Prompts are displayed during capture and results after the database decision. Th
 ## Data and maintenance
 
 The database has `students`, `sessions`, `roster`, `attendance`, `attempts`, `metadata` and `fingerprint_cleanup` tables. All stored timestamps are UTC; the dashboard and reports use `Asia/Kolkata` by default. `roster` snapshots roll/name at session creation. Changing student registration is disallowed through the interface while a session is active.
+
+Subject Attendance filters closed sessions by class and subject. For each student, it counts roster entries as eligible sessions and matching attendance rows as sessions attended. A newly registered student has no eligible sessions until a session that includes them is closed. The dashboard highlights percentages below 75%.
 
 `faces/<student_id>.npz` contains 160×160 grayscale crops for LBPH/older enrollments, or 112×112 aligned BGR crops for new SFace enrollments. SFace also reads older grayscale crops and computes landmarks/features in memory, leaving the archive untouched. Archives use `allow_pickle=False` and validate image shape, dtype and count. Saves flush to disk and replace the old archive atomically. Models/features are cached by file metadata and rebuilt on restart or recapture. Runtime startup loads enrollment before a timed scan; the authenticated dashboard checks the actual archives separately from database flags.
 

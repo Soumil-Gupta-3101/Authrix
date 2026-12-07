@@ -1,26 +1,48 @@
 # Authrix
 
-A local Python application for your Raspberry Pi 4 or 5, Pi camera and UART fingerprint sensor, with an optional **16×2 I²C LCD**. A teacher dashboard handles registration, sessions, enrollment, scans and reports, and displays all prompts and results. No cloud account is needed.
+Authrix is a local attendance station that uses face recognition and fingerprint identification. A teacher uses a browser dashboard to enroll students, run class sessions, and download attendance reports. The Raspberry Pi performs recognition and stores records locally. After setup, the station can run without internet access or a cloud account.
 
-**Attendance requires face AND fingerprint recognition for the same enrolled student, in the active class session.** Missing inputs, unknown identities, different identities, timeouts, hardware failures, wrong classes and duplicates cannot create attendance. There is no face-only or fingerprint-only attendance mode.
+**A student is marked present only when both checks identify the same enrolled student on the active session roster and that student has yet to be marked in that session.**
 
-## Start on this laptop
+## What Authrix does
 
-An isolated `.venv` has been created in this project. From PowerShell in this folder:
+- **Attendance Station** starts and closes class sessions, runs single or continuous scans, and shows live prompts, outcomes, and the session register. **Test Devices** checks the station without recording attendance.
+- **Student Registry** registers students, enrolls both biometrics, and shows whether saved face samples and fingerprint mappings are available. Close the session before changing a roster or enrollment.
+- **Session Reports** downloads the complete session roster as Excel or CSV. Unmarked students appear as **Pending** while the session is open and **Absent** once it closes.
+- **Subject Attendance** shows each student's present count, eligible session count, and percentage for a selected class and subject. It uses closed sessions only and counts a session for a student only if they were on its saved roster. The dashboard highlights results below 75% and shows **No eligible sessions** for students with a zero denominator.
+- **Activity Log** shows recent verification attempts, including rejections such as identity mismatch and duplicate attendance.
+
+## Operating modes
+
+| Profile | Face input | Fingerprint input | Feedback | Data directory |
+| --- | --- | --- | --- | --- |
+| `config/simulation.toml` | Simulated | Simulated | Dashboard | `data/simulation/` |
+| `config/laptop.toml` | Laptop webcam via OpenCV | Simulated | Dashboard | `data/laptop/` |
+| `config/raspberry_pi.toml` | Pi camera via Picamera2 | R307-family UART reader | Dashboard and optional 16×2 I²C LCD | `data/raspberry_pi/` |
+
+The laptop and Pi profiles use the same offline **YuNet** face detector and **SFace** recognizer. Each profile has its own database, teacher credentials, and enrollment data. Reports include the operating mode. The Pi profile rejects simulated identities and refuses to open a test-mode database.
+
+## Run the simulation
+
+On Windows, install Python 3.12, then run these commands from the project root in PowerShell. The laptop dependencies support Python 3.11–3.13. If `.venv` already exists, use its interpreter and skip the environment creation command.
 
 ```powershell
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-laptop.txt
 .\.venv\Scripts\python.exe -m attendance --config config/simulation.toml init --demo
 .\.venv\Scripts\python.exe -m attendance --config config/simulation.toml serve
 ```
 
-Create a teacher password when prompted. Open **http://127.0.0.1:8765** and sign in. Two explicitly named demo students are seeded. Start an `ECE-A` session, select the same student in both simulated input selectors, and click **Scan once**. Try a different student in each selector, omit an input, and repeat a successful scan to see the rejection rules.
+1. Set a teacher password of at least 12 characters during initialization, then sign in at [http://127.0.0.1:8765](http://127.0.0.1:8765).
+2. Select class `ECE-A`, enter a subject, and select **Start Session**. Demo Student One and Demo Student Two are already enrolled in the simulation.
+3. Select the same demo student for both inputs and select **Scan Once**. The student's row changes to **Present**. Repeat that scan to see a duplicate rejection, then select different students to test an identity mismatch.
+4. Select **Close Session**, download an Excel or CSV register from **Session Reports**, and inspect the class and subject in **Subject Attendance**.
 
-For a fresh computer, install Python **3.12** (3.11–3.13 are supported), then create `.venv` with `py -3.12 -m venv .venv` first. Python 3.14 is not the target for the pinned laptop NumPy dependency. The optional launcher `powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -Mode simulation` creates the environment, installs dependencies and starts the app; this policy applies only to that PowerShell process.
+On Linux or macOS, create the environment with `python3 -m venv .venv` and use `.venv/bin/python` in place of the Windows interpreter path.
 
-## Test real face recognition next
+## Test with a laptop webcam
 
-Stop the server with Ctrl+C, then run:
+Stop the simulation server before switching profiles. Install the two public OpenCV Zoo models once, then initialize and start the laptop profile.
 
 ```powershell
 .\.venv\Scripts\python.exe -m attendance --config config/laptop.toml setup-face-models
@@ -28,78 +50,42 @@ Stop the server with Ctrl+C, then run:
 .\.venv\Scripts\python.exe -m attendance --config config/laptop.toml serve
 ```
 
-Register a student, **Enroll face** while looking at the laptop webcam, then **Enroll finger** to create a simulated fingerprint mapping. Start a session, select that student's simulated fingerprint and scan your real face. The webcam belongs to the computer running Python, not to a phone viewing the dashboard. Camera access is limited to capture operations.
+Register a student, select **Enroll Face**, and use the webcam on the computer running Authrix. Select **Enroll Fingerprint** to create that student's simulated fingerprint mapping. Start a session and scan with the matching simulated finger selected. Model setup downloads about 39 MB and verifies both SHA-256 checksums. See the [laptop testing guide](docs/LAPTOP_TESTING.md) and [model sources and licenses](models/README.md).
 
-The [laptop test guide](docs/LAPTOP_TESTING.md) explains enrollment, test cases and face threshold calibration.
+## Deploy on Raspberry Pi
 
-Both laptop and Raspberry Pi profiles use **YuNet + SFace** for landmark alignment and recognition. `setup-face-models` downloads about 39 MB from OpenCV Zoo once and verifies SHA-256 checksums. Enrollment and recognition then work offline. Existing grayscale face archives load automatically; recapture is not required to upgrade a profile.
+The documented Group G20 build uses a **Raspberry Pi 5**, a CSI Pi camera, an **R307S** fingerprint module over TTL UART, and a **16×2 I²C LCD** connected through a BSS138 level shifter. The software also supports Pi 4. The display is optional and the dashboard continues to show prompts if it is disabled or unavailable. Verify each module's labels and voltage requirements before wiring. Follow the [Raspberry Pi setup, pin map, and acceptance checklist](docs/RASPBERRY_PI_SETUP.md).
 
-## Where enrollment data lives
+On 64-bit Raspberry Pi OS, install the OS packages and configure the camera, UART, and optional I²C display as described in the setup guide. Set `[fingerprint].port` to the UART device serving the header. For a Pi 5 using GPIO14 and GPIO15, the `uart0-pi5` overlay normally exposes `/dev/ttyAMA0`. Confirm the device on your Pi.
 
-With `config/laptop.toml`, the project stores:
+```bash
+bash scripts/setup_pi.sh
+.venv/bin/python -m attendance --config config/raspberry_pi.toml init
+.venv/bin/python -m attendance --config config/raspberry_pi.toml serve
+```
 
-- `data/laptop/attendance.sqlite3`: students, enrollment flags, fingerprint mappings, sessions and attendance.
-- `data/laptop/faces/<student ID>.npz`: the captured face images, one compressed archive per enrolled student. The ID is the database ID, not the roll number.
-- `data/laptop/credentials.json`: teacher password hash and login session secret.
+Re-enroll students with the station's camera and physical fingerprint reader. The default server listens at `127.0.0.1:8765` on the Pi. To use a teacher's phone or laptop on trusted Wi-Fi, start the server with `serve --host 0.0.0.0` and open the Pi's LAN address on port 8765. For startup at boot, see the [systemd service example](deploy/attendance.service.example).
 
-Paths are resolved relative to the configuration file, so restarting from another working directory with that same config uses the same data. The dashboard shows registered students separately from available face enrollments and displays the full storage paths under **Student registry → Saved data on this computer**. Missing or damaged face files are marked **Unavailable**. The server validates and loads saved faces at startup; it does not depend on the previous process's memory.
+## Data and maintenance
 
-## Three explicit operating modes
+| Data | Location |
+| --- | --- |
+| Students, sensor-slot mappings, sessions, roster snapshots, attendance, and attempts | `attendance.sqlite3` in the configured profile directory |
+| Saved face crops | `faces/<student ID>.npz` in the profile directory |
+| Teacher password hash and login secret | `credentials.json` in the profile directory |
+| Fingerprint templates | Fingerprint reader's onboard storage |
 
-| Profile | Face | Fingerprint | Feedback | Data directory |
-|---|---|---|---|---|
-| `config/simulation.toml` | Simulated | Simulated | Dashboard | `data/simulation` |
-| `config/laptop.toml` | Real webcam, YuNet + SFace | Simulated | Dashboard | `data/laptop` |
-| `config/raspberry_pi.toml` | Real Picamera2, YuNet + SFace | Real R307/R30x UART | Dashboard and optional 16×2 I²C LCD | `data/raspberry_pi` |
+The application rebuilds face features from saved crops on startup, including compatible older grayscale archives. Fingerprint replacement uses a spare sensor slot and keeps the prior template until the new mapping succeeds. A cleanup warning means the retired template can remain linked until deletion succeeds. See [architecture and recovery behavior](docs/ARCHITECTURE.md#data-and-maintenance).
 
-The databases and reports identify their mode. Hardware mode rejects simulated input fields and cannot open a simulation/laptop database. **Re-enroll students on the Pi**; do not copy simulated fingerprint mappings into it.
+Stop the server before running `backup DESTINATION` or `init --reset-password` with your profile. Choose a new backup directory outside the profile. The backup includes SQLite, face archives, and credentials. Replacing the fingerprint reader requires physical re-enrollment because its templates live on the module.
 
-## Move to Raspberry Pi
-
-Follow [the complete Raspberry Pi setup and wiring plan](docs/RASPBERRY_PI_SETUP.md), starting from a fresh 64-bit Raspberry Pi OS. It includes packages, I²C/UART setup, physical pin numbers, camera connection, individual device tests, startup service, troubleshooting and acceptance testing.
-
-After installing the OS packages in that guide, run `bash scripts/setup_pi.sh` on the Pi. It installs the ARM64 OpenCV package while preserving the camera stack's NumPy version, installs the offline face models, and checks both neural networks. The Pi uses the same matching thresholds and enrollment loading as the laptop. The guide includes a before/after-reboot face check that does not record attendance.
-
-**The camera and fingerprint sensor are sufficient for hardware attendance.** The project uses dashboard feedback and an available LCD. LED and buzzer connections and GPIO libraries are unnecessary. With `[lcd].enabled = true` (the default), an absent or failed LCD produces a display status warning and the app continues enrollment and scanning. It retries the configured LCD every five seconds during operations. To add the display later, shut down before wiring, enable I²C, check its address with `i2cdetect -y 1`, set `[lcd].address` and restart. Set `enabled = false` to skip all LCD attempts.
-
-On Pi 5, check the UART device used by the sensor. `/dev/serial0` normally addresses the dedicated debug header. For a sensor on GPIO14/15, the guide explains `uart0-pi5` and the corresponding `[fingerprint].port`, usually `/dev/ttyAMA0`.
-
-Your exact **“RS307” model is pending confirmation**. The supplied fingerprint driver implements the documented R307/R30x `EF01` UART protocol, normally at 57600 baud. Verify your supplier's model, connector and voltages before wiring. The LCD assumes an HD44780-compatible display with a PCF8574-compatible backpack (other supported RPLCD expanders are configurable).
-
-## Daily workflow
-
-1. Register the class roster while no session is open. Enroll face and fingerprint for each student. Use **Recapture face** or **Re-enroll finger** to update an enrollment while the session is closed.
-2. Select the class and subject; start a session. The session records a snapshot of the roster.
-3. Use **Scan once**, or **Start continuous scanning** for a queue of students. Continuous mode runs on the server until Stop, sign-out, session closure, a hardware error or server shutdown.
-4. Each student looks at the camera, waits for the finger prompt on the dashboard or LCD, removes any existing finger, then places their enrolled finger. An accepted database write displays **Attendance saved**. An LCD failure falls back to dashboard feedback and allows enrollment and scans to continue.
-5. Close the session and download **Excel** or **CSV**. Unmarked students are `Pending` during an open session and `Absent` once closed.
-
-Fingerprint re-enrollment captures the chosen finger twice into a free sensor slot, switches the student's mapping after storage succeeds, and deletes the previous template. The same finger can be recaptured, or a different finger can replace it. Fingers already stored for another student are rejected. One spare template slot is needed during replacement. Failed capture or database writes preserve the previous enrollment. Interrupted writes are recorded for cleanup on the next fingerprint operation. If deletion of the previous template fails, the dashboard reports a warning and that fingerprint remains linked until cleanup succeeds.
-
-## Verification and maintenance
+## Verification and limits
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m attendance --config config/laptop.toml doctor
 ```
 
-Stop the server before backup or password reset:
+The current suite passed **91 automated tests** on 7 December 2026. `doctor` checks dependencies and exercises both face models without opening the camera. The project includes separate component diagnostics and a Pi acceptance checklist. See the [verification record](docs/VERIFICATION.md) and [software architecture](docs/ARCHITECTURE.md).
 
-```powershell
-.\.venv\Scripts\python.exe -m attendance --config config/laptop.toml backup backups/laptop-backup-01
-.\.venv\Scripts\python.exe -m attendance --config config/laptop.toml init --reset-password
-```
-
-Backup destinations must be new directories. Backups include the SQLite database, face samples and credentials, **not the fingerprint templates stored inside the sensor**. A process lock prevents maintenance from running against a server using the same data directory. Use only one project process for the physical devices.
-
-## Scope and limits
-
-This is the minor-project prototype described in the supplied proposal, adapted for your components. Both laptop and Pi use offline SFace embeddings with a cosine similarity threshold, a margin from the second candidate, and repeated consistent frames. **It does not provide liveness detection or a measured accuracy guarantee.** Test known and unknown people with your actual camera and lighting before relying on it.
-
-Face crops are stored locally as protected NumPy archives; raw fingerprints remain on the sensor. Database and backups are not encrypted. Get participants' consent, protect the Pi/SD card, and keep the interface on a trusted local network. The teacher login has CSRF protection and basic login throttling. For an untrusted network, put it behind authenticated HTTPS/VPN; do not forward port 8765 onto the internet.
-
-Automated verification does not establish physical wiring, sensor compatibility, biometric accuracy or LCD output. Use the hardware acceptance checklist to verify those on your Pi.
-
-See [architecture and requirement mapping](docs/ARCHITECTURE.md) for code responsibilities, decisions and extension points.
-
-The [verification record](docs/VERIFICATION.md) separates completed software checks from the hardware acceptance work.
+Authrix is a supervised classroom prototype. It has no face-liveness check and no measured classroom error rate or scan-time distribution. Obtain consent before enrolling students, restrict access to the local machine and backups, and use a trusted local network. The database and face archives are unencrypted.
